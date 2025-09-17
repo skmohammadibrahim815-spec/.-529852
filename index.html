@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Smart Waste Classifier</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.16.0"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.0"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: Arial, sans-serif;
+      margin: 0;
+      background: #f4f4f4;
+    }
+    header {
+      background: #28a745;
+      color: white;
+      padding: 20px;
+      text-align: center;
+      font-size: 2rem;
+      font-weight: bold;
+    }
+    .container {
+      max-width: 500px;
+      margin: 30px auto;
+      background: white;
+      border-radius: 15px;
+      padding: 25px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+      text-align: center;
+    }
+    input[type=file] {
+      display: none;
+    }
+    .upload-label {
+      display: block;
+      padding: 15px;
+      border: 2px dashed #aaa;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 1.2rem;
+      margin-bottom: 15px;
+      transition: border-color .2s;
+    }
+    .upload-label:hover {
+      border-color: #28a745;
+    }
+    #preview {
+      width: 100%;
+      max-width: 320px;
+      border: 1px solid #ddd;
+      border-radius: 10px;
+      margin: 10px auto;
+      display: block;
+    }
+    video {
+      width: 320px;
+      height: 240px;
+      border: 1px solid #ddd;
+      border-radius: 10px;
+      margin-bottom: 8px;
+    }
+    button {
+      margin-top: 10px;
+      padding: 12px 20px;
+      font-size: 1rem;
+      border: none;
+      border-radius: 8px;
+      background: #28a745;
+      color: white;
+      cursor: pointer;
+      transition: background .2s;
+    }
+    button:hover {
+      background: #218838;
+    }
+    .result {
+      font-size: 1.3rem;
+      font-weight: bold;
+      margin-top: 15px;
+    }
+    .note {
+      font-size: .9rem;
+      color: #555;
+      margin-top: 5px;
+    }
+  </style>
+</head>
+<body>
+<header>Smart Waste Classifier</header>
+<div class="container">
+  <label class="upload-label" for="imgInput">📷 Click here to upload or take a photo</label>
+  <input type="file" accept="image/*" id="imgInput">
+  <video id="webcam" autoplay playsinline style="display:none"></video>
+  <button id="snapBtn">Use Camera</button>
+  <canvas id="canvas" width="320" height="240" style="display:none"></canvas>
+  <img id="preview" src="" alt="Preview">
+  <button id="classifyBtn" disabled>Classify Waste</button>
+  <div class="result" id="result"></div>
+  <div class="note">Categories: Organic · Plastic · Paper · Metal · Glass</div>
+</div>
+
+<script>
+  const MODEL_URL = 'https://yourdomain.com/waste_model/model.json';
+
+  let customModel = null;
+  let mobNet = null;
+  const preview = document.getElementById('preview');
+  const imgInput = document.getElementById('imgInput');
+  const classifyBtn = document.getElementById('classifyBtn');
+  const snapBtn = document.getElementById('snapBtn');
+  const webcam = document.getElementById('webcam');
+  const canvas = document.getElementById('canvas');
+  const resultDiv = document.getElementById('result');
+  let currentImage = null;
+
+  async function loadCustomModel() {
+    try {
+      resultDiv.innerText = "Loading pretrained waste classifier...";
+      customModel = await tf.loadLayersModel(MODEL_URL);
+      resultDiv.innerText = "Model loaded. Upload or snap a photo!";
+      classifyBtn.disabled = false;
+    } catch (err) {
+      resultDiv.innerText = "Waste model not found. Using MobileNet for class mapping.";
+      mobNet = await mobilenet.load();
+      classifyBtn.disabled = false;
+    }
+  }
+  loadCustomModel();
+
+  imgInput.onchange = function(e) {
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+      preview.src = ev.target.result;
+      currentImage = preview;
+    };
+    reader.readAsDataURL(e.target.files[0]);
+    webcam.style.display = "none";
+  };
+
+  snapBtn.onclick = async function() {
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        webcam.srcObject = stream;
+        webcam.style.display = "";
+        preview.src = "";
+        snapBtn.textContent = "Snap Photo";
+        snapBtn.onclick = function() {
+          canvas.getContext('2d').drawImage(webcam, 0, 0, canvas.width, canvas.height);
+          preview.src = canvas.toDataURL('image/png');
+          currentImage = preview;
+          stream.getTracks().forEach(track => track.stop());
+          webcam.style.display = "none";
+          snapBtn.textContent = "Use Camera";
+          snapBtn.onclick = snapBtnClick;
+        };
+      } catch (err) {
+        resultDiv.innerText = "Camera access denied.";
+      }
+    } else {
+      resultDiv.innerText = "Camera not supported.";
+    }
+  };
+  const snapBtnClick = snapBtn.onclick;
+
+  function mapMobilenetLabels(label) {
+    label = label.toLowerCase();
+    if (label.includes("banana") || label.includes("apple") || label.includes("orange") || label.includes("food") || label.includes("fruit") || label.includes("vegetable") || label.includes("egg")) return "Organic";
+    if (label.includes("plastic") || label.includes("bottle") || label.includes("bag") || label.includes("jug") || label.includes("container")) return "Plastic";
+    if (label.includes("paper") || label.includes("cardboard") || label.includes("carton") || label.includes("book") || label.includes("envelope") || label.includes("notebook") || label.includes("magazine")) return "Paper";
+    if (label.includes("metal") || label.includes("can") || label.includes("soda") || label.includes("tin") || label.includes("knife") || label.includes("fork") || label.includes("spoon") || label.includes("key")) return "Metal";
+    if (label.includes("glass") || label.includes("jar") || label.includes("cup") || label.includes("mug") || label.includes("drinking glass")) return "Glass";
+    return "Organic";
+  }
+
+  classifyBtn.onclick = async function() {
+    resultDiv.innerText = "Classifying...";
+    let imgEl = currentImage;
+    if (!imgEl || !imgEl.src) {
+      resultDiv.innerText = "Please upload or capture an image.";
+      return;
+    }
+    let img = tf.browser.fromPixels(imgEl).resizeNearestNeighbor([224,224])
+      .toFloat().div(255.0).expandDims();
+    if (customModel) {
+      let preds = await customModel.predict(img).data();
+      let idx = preds.indexOf(Math.max(...preds));
+      let labels = ['Organic','Plastic','Paper','Metal','Glass'];
+      resultDiv.innerText = `Prediction: ${labels[idx]} (${(preds[idx]*100).toFixed(2)}%)`;
+    } else if (mobNet) {
+      let mobPred = await mobNet.classify(imgEl);
+      if (mobPred && mobPred.length > 0) {
+        let label = mobPred[0].className;
+        let prob = mobPred[0].probability;
+        let mapped = mapMobilenetLabels(label);
+        resultDiv.innerText = `ImageNet label: ${label} (${(prob*100).toFixed(2)}%) → ${mapped}`;
+      } else {
+        resultDiv.innerText = "Unable to classify image.";
+      }
+    } else {
+      resultDiv.innerText = "Model not loaded.";
+    }
+    tf.dispose(img);
+  };
+</script>
+</body>
+</html>
